@@ -1,0 +1,836 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Klapay 護溪特攻隊：泰雅漁獵模擬器</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- React & ReactDOM -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <!-- Babel for JSX -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <!-- Phosphor Icons -->
+    <script src="https://unpkg.com/@phosphor-icons/web"></script>
+    
+    <!-- Firebase Compat (UMD 版本) -->
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
+
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700;900&display=swap');
+        
+        body {
+            font-family: 'Noto Sans TC', sans-serif;
+            background-color: #1f2937;
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            width: 100vw;
+            height: 100vh;
+        }
+
+        .river-bg {
+            background: linear-gradient(to bottom, #4ade80, #0891b2, #0369a1);
+            position: relative;
+            width: 100%;
+            height: 100%;
+        }
+
+        .wave {
+            position: absolute;
+            width: 200%;
+            height: 100%;
+            background-image: radial-gradient(ellipse at center, rgba(255,255,255,0.15) 0%, transparent 60%);
+            background-size: 120px 60px;
+            animation: waveMove 5s linear infinite;
+            pointer-events: none;
+        }
+        
+        @keyframes waveMove {
+            0% { transform: translateX(0) translateY(0); }
+            100% { transform: translateX(-120px) translateY(30px); }
+        }
+
+        @keyframes swimRightToLeft {
+            0% { transform: translateX(110vw) translateY(0px) scaleX(-1); }
+            25% { transform: translateX(75vw) translateY(-20px) scaleX(-1); }
+            50% { transform: translateX(50vw) translateY(15px) scaleX(-1); }
+            75% { transform: translateX(25vw) translateY(-10px) scaleX(-1); }
+            100% { transform: translateX(-20vw) translateY(0px) scaleX(-1); }
+        }
+
+        @keyframes swimLeftToRight {
+            0% { transform: translateX(-20vw) translateY(0px) scaleX(1); }
+            25% { transform: translateX(25vw) translateY(-20px) scaleX(1); }
+            50% { transform: translateX(50vw) translateY(15px) scaleX(1); }
+            75% { transform: translateX(75vw) translateY(-10px) scale(1); }
+            100% { transform: translateX(110vw) translateY(0px) scale(1); }
+        }
+
+        .fish-entity {
+            position: absolute;
+            cursor: pointer;
+            filter: drop-shadow(0 4px 5px rgba(0,0,0,0.4));
+            transition: filter 0.2s, opacity 0.2s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            user-select: none;
+        }
+
+        .hold-progress {
+            position: absolute;
+            width: 80px;
+            height: 80px;
+            border-radius: 50%;
+            border: 4px solid rgba(255, 255, 255, 0.3);
+            border-top-color: #facc15;
+            animation: spin 1s linear forwards;
+            pointer-events: none;
+            opacity: 0;
+        }
+        
+        .holding .hold-progress { opacity: 1; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+
+        .wood-panel {
+            background-color: #fef3c7;
+            background-image: repeating-linear-gradient(45deg, transparent, transparent 10px, rgba(217, 119, 6, 0.05) 10px, rgba(217, 119, 6, 0.05) 20px);
+            border: 4px solid #b45309;
+            box-shadow: inset 0 0 20px rgba(180, 83, 9, 0.2), 0 10px 25px rgba(0,0,0,0.3);
+        }
+
+        .btn-wood {
+            background: linear-gradient(to bottom, #d97706, #b45309);
+            color: white;
+            border: 2px solid #78350f;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.3);
+            transition: all 0.1s;
+        }
+        .btn-wood:active { transform: translateY(2px); }
+
+        .floating-text {
+            position: absolute;
+            animation: floatUp 1s ease-out forwards;
+            font-weight: 900;
+            text-shadow: 1px 1px 3px rgba(0,0,0,0.8);
+            pointer-events: none;
+            z-index: 50;
+        }
+        @keyframes floatUp {
+            0% { transform: translateY(0) scale(1); opacity: 1; }
+            100% { transform: translateY(-50px) scale(1.2); opacity: 0; }
+        }
+
+        .full-screen-loader {
+            position: fixed;
+            inset: 0;
+            background: #1f2937;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 9999;
+            color: white;
+        }
+
+        .scrollbar-hide::-webkit-scrollbar { display: none; }
+        .scrollbar-hide { -ms-overflow-style: none; scrollbar-width: none; }
+        
+        .elder-bubble {
+            position: relative;
+            background: #ffffff;
+            border-radius: 1.5rem;
+            padding: 1.5rem;
+            border: 3px solid #b45309;
+        }
+        .elder-bubble::after {
+            content: '';
+            position: absolute;
+            bottom: 0;
+            left: 50%;
+            width: 0;
+            height: 0;
+            border: 20px solid transparent;
+            border-top-color: #b45309;
+            border-bottom: 0;
+            margin-left: -20px;
+            margin-bottom: -20px;
+        }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useRef, useCallback, useMemo } = React;
+
+        // --- 全域常數 ---
+        const GAME_TOTAL_TIME = 600; // 10分鐘
+        const TOOL_LIFE_SECONDS = 180; // 單一工具 3分鐘
+        const TOOLS = [
+            { id: 'bu', name: "bu' 魚叉", icon: "ph-target", type: "tap", desc: "點按射擊" },
+            { id: 'sabu', name: "sabu' 三角網", icon: "ph-triangle", type: "hold", desc: "長按等待" },
+            { id: 'ami', name: "ami' 刺網", icon: "ph-grid-nine", type: "hold", desc: "長按等待" },
+            { id: 'skari', name: "skari 撒網", icon: "ph-spinner", type: "hold", desc: "長按等待" },
+            { id: 'skuyu', name: "skuyu' 魚筌", icon: "ph-basket", type: "hold", desc: "長按等待" },
+            { id: 'qbu', name: "qbu 手", icon: "ph-hand", type: "tap", desc: "點按抓取" },
+        ];
+
+        const FISH_SIZES = [
+            { id: 'small', label: '幼魚 (放生)', score: -1, icon: 'ph-fish-simple', color: 'text-gray-400', sizeClass: 'text-3xl' },
+            { id: 'medium', label: '石賓 (中魚)', score: 1, icon: 'ph-fish-simple', color: 'text-yellow-600', sizeClass: 'text-6xl' },
+            { id: 'large', label: '苦花 (大魚)', score: 2, icon: 'ph-fish-simple', color: 'text-slate-100', sizeClass: 'text-8xl' }
+        ];
+
+        // --- 子組件 ---
+        const FishComp = ({ data, activeTool, onCatch, env }) => {
+            const [state, setState] = useState('swimming');
+            const [isHolding, setIsHolding] = useState(false);
+            const [feedback, setFeedback] = useState(null);
+            const pressTimer = useRef(null);
+            const fishRef = useRef(null);
+            
+            const sizeData = FISH_SIZES.find(s => s.id === data.sizeCategory);
+            const toolData = TOOLS.find(t => t.id === activeTool);
+
+            const showFeedback = (text, color, e) => {
+                if (!fishRef.current) return;
+                const rect = fishRef.current.getBoundingClientRect();
+                setFeedback({ text, color, x: (e?.clientX ?? rect.left) - rect.left, y: (e?.clientY ?? rect.top) - rect.top });
+                setTimeout(() => setFeedback(null), 1000);
+            };
+
+            const handlePointerDown = (e) => {
+                if (state !== 'swimming' || !toolData) return;
+                if (toolData.type === 'hold') {
+                    setIsHolding(true);
+                    pressTimer.current = setTimeout(() => {
+                        setIsHolding(false);
+                        const rate = (activeTool === 'skuyu' && env.time === 'night') ? 0.8 : 0.4;
+                        if (Math.random() <= rate) {
+                            showFeedback(sizeData.score > 0 ? `+${sizeData.score}` : `${sizeData.score}`, sizeData.score > 0 ? "text-green-400" : "text-red-400", e);
+                            setTimeout(() => onCatch(data, activeTool), 300);
+                        } else {
+                            showFeedback("沒抓到", "text-gray-300", e);
+                            setState('escaping');
+                        }
+                    }, 600);
+                }
+            };
+
+            const handlePointerUp = (e) => {
+                if (state !== 'swimming' || !toolData) return;
+                if (toolData.type === 'hold') {
+                    setIsHolding(false);
+                    if (pressTimer.current) {
+                        clearTimeout(pressTimer.current);
+                        showFeedback("太快了", "text-yellow-400", e);
+                        setState('escaping');
+                    }
+                } else {
+                    const rate = (activeTool === 'bu' && env.time === 'night' && env.flow === 'rapid') ? 0.7 : 0.3;
+                    if (Math.random() <= rate) {
+                        showFeedback(sizeData.score > 0 ? `+${sizeData.score}` : `${sizeData.score}`, sizeData.score > 0 ? "text-green-400" : "text-red-400", e);
+                        setTimeout(() => onCatch(data, activeTool), 300);
+                    } else {
+                        showFeedback("落空", "text-gray-300", e);
+                        setState('escaping');
+                    }
+                }
+            };
+
+            if (state === 'caught') return null;
+            const animName = data.direction === 'right-to-left' ? 'swimRightToLeft' : 'swimLeftToRight';
+
+            return (
+                <div ref={fishRef} className={`fish-entity ${sizeData.sizeClass} ${sizeData.color} ${state === 'escaping' ? 'fish-escaping' : ''} ${isHolding ? 'holding' : ''}`}
+                    style={{ top: `${data.top}%`, animationName: animName, animationDuration: `${data.duration}s`, animationTimingFunction: 'linear', animationFillMode: 'forwards' }}
+                    onPointerDown={handlePointerDown} onPointerUp={handlePointerUp}>
+                    <div className={data.direction === 'right-to-left' ? '' : 'scale-x-[-1]'}><i className={`ph-fill ${sizeData.icon}`}></i></div>
+                    <div className="hold-progress"></div>
+                    {feedback && <div className={`floating-text ${feedback.color} text-2xl font-black`} style={{ left: feedback.x, top: feedback.y }}>{feedback.text}</div>}
+                </div>
+            );
+        };
+
+        const IntroScreen = ({ sessionData, callGeminiAPI, onStartGame, isConnected }) => {
+            const [introMessage, setIntroMessage] = useState("");
+            const [loading, setLoading] = useState(true);
+
+            useEffect(() => {
+                const fetchIntro = async () => {
+                    const prompt = `泰雅族獵人 ${sessionData.name} 準備去捕魚。請以泰雅耆老身份給一段50字內鼓勵，提及對自然萬物的尊重與 Gaga 規範。`;
+                    const res = await callGeminiAPI(prompt);
+                    setIntroMessage(res || "孩子，溪流是祖靈的賜予。拿你需要的就好，不要貪心。Lokah su!");
+                    setLoading(false);
+                };
+                fetchIntro();
+            }, []);
+
+            return (
+                <div className="min-h-[100dvh] bg-emerald-950 p-6 flex flex-col items-center justify-center">
+                    <div className="w-full max-w-2xl flex flex-col items-center">
+                        <div className="elder-bubble mb-10 w-full shadow-2xl">
+                            <p className="text-2xl font-bold leading-relaxed text-gray-800 text-center">
+                                {loading ? <span className="animate-pulse">耆老正在祝禱...</span> : introMessage}
+                            </p>
+                        </div>
+                        <div className="text-white text-9xl mb-8"><i className="ph-fill ph-hands-praying"></i></div>
+                        <button onClick={onStartGame} className="btn-wood w-full py-6 rounded-2xl text-4xl font-black shadow-2xl hover:scale-105 transition-transform">領受叮嚀，進入溪流</button>
+                    </div>
+                </div>
+            );
+        };
+
+        const GameScreen = ({ sessionData, caughtFish, totalScore, globalTimeLeft, onCatch, onGoBack, isConnected, updateToolTime, switchTool }) => {
+            const [fishes, setFishes] = useState([]);
+            
+            // 找出第一個還沒損壞的工具
+            const firstAvailable = useMemo(() => {
+                return sessionData.tools.find(t => !(sessionData.disabledTools || []).includes(t));
+            }, [sessionData.disabledTools, sessionData.tools]);
+
+            useEffect(() => {
+                const timer = setInterval(() => {
+                    if (sessionData.activeTool) {
+                        updateToolTime(sessionData.activeTool);
+                    }
+                }, 1000);
+                return () => clearInterval(timer);
+            }, [sessionData.activeTool]);
+
+            useEffect(() => {
+                const spawn = setInterval(() => {
+                    const id = Math.random().toString(36).substr(2, 5);
+                    setFishes(f => [...f.slice(-12), { 
+                        id, 
+                        top: 15 + Math.random() * 70, 
+                        duration: 4 + Math.random() * 3, 
+                        sizeCategory: Math.random() > 0.85 ? 'large' : Math.random() > 0.5 ? 'medium' : 'small', 
+                        direction: Math.random() > 0.5 ? 'right-to-left' : 'left-to-right' 
+                    }]);
+                }, 1600);
+                return () => clearInterval(spawn);
+            }, []);
+
+            return (
+                <div className="w-full h-[100dvh] overflow-hidden river-bg relative touch-none select-none">
+                    <div className="wave"></div>
+                    <div className="absolute top-4 left-4 right-4 flex justify-between z-10 pointer-events-none">
+                        <div className="bg-white/95 p-3 rounded-xl shadow-lg border-l-8 border-blue-600 pointer-events-auto relative">
+                            <div className={`absolute -top-1 -right-1 w-2 h-2 rounded-full ${isConnected ? 'bg-green-500' : 'bg-red-500'}`}></div>
+                            <p className="font-black text-gray-800 leading-tight">
+                                {sessionData.mode === 'group' ? `第 ${sessionData.teamId} 組 - ${sessionData.role}` : '個人模式'}<br/>
+                                <span className="text-blue-600">{sessionData.name}</span>
+                            </p>
+                        </div>
+                        <div className="flex gap-2 pointer-events-auto items-start">
+                            <div className="bg-green-100 px-4 py-2 rounded-xl border-2 border-green-400 font-black shadow-sm text-center">
+                                <div className="text-xs text-green-700">得分</div>{totalScore}
+                            </div>
+                            <div className="bg-white px-4 py-2 rounded-xl border-2 border-yellow-500 font-black shadow-sm text-center">
+                                <div className="text-xs text-yellow-700">總時間</div>
+                                {Math.floor(globalTimeLeft/60)}:{(globalTimeLeft%60).toString().padStart(2,'0')}
+                            </div>
+                        </div>
+                    </div>
+
+                    {fishes.map(f => (
+                        <FishComp key={f.id} data={f} activeTool={sessionData.activeTool} onCatch={onCatch} env={sessionData.env} />
+                    ))}
+
+                    <div className="absolute bottom-6 left-1/2 -translate-x-1/2 bg-white/90 p-3 rounded-2xl shadow-2xl z-20 flex gap-3 pointer-events-auto overflow-x-auto max-w-[95vw] scrollbar-hide">
+                        {sessionData.tools.map(t => {
+                            const isUsed = (sessionData.disabledTools || []).includes(t);
+                            const isActive = sessionData.activeTool === t;
+                            const timeLeft = sessionData.toolTimeLefts?.[t] ?? TOOL_LIFE_SECONDS;
+                            const tInfo = TOOLS.find(x => x.id === t);
+                            
+                            return (
+                                <button key={t} 
+                                    disabled={isUsed}
+                                    onClick={() => !isUsed && !isActive && switchTool(t)} 
+                                    className={`p-3 rounded-xl min-w-[110px] border-2 transition-all relative ${isUsed ? 'bg-gray-200 border-gray-300 opacity-50 grayscale' : isActive ? 'bg-blue-600 text-white border-blue-800 scale-105 shadow-lg ring-4 ring-yellow-400' : 'bg-blue-50 border-blue-200 hover:bg-blue-100'}`}>
+                                    <i className={`ph-fill ${tInfo.icon} text-3xl`}></i>
+                                    <div className="text-sm font-bold">{tInfo.name.split(' ')[0]}</div>
+                                    <div className={`text-[10px] font-black ${timeLeft < 20 && !isUsed ? 'text-red-500 animate-pulse' : 'text-slate-500'}`}>壽命: {timeLeft}s</div>
+                                    {isUsed && <div className="absolute inset-0 flex items-center justify-center bg-black/10 rounded-xl"><i className="ph-bold ph-x-circle text-red-600 text-4xl"></i></div>}
+                                </button>
+                            );
+                        })}
+                        <button onClick={onGoBack} className="bg-red-500 text-white px-6 rounded-xl border-2 border-red-700 shadow-lg hover:bg-red-600">
+                            <i className="ph-bold ph-house-line text-xl"></i>
+                        </button>
+                    </div>
+                </div>
+            );
+        };
+
+        // --- 主應用 ---
+        const App = () => {
+            const [isAppLoading, setIsAppLoading] = useState(true);
+            const [user, setUser] = useState(null);
+            const [phase, setPhase] = useState('home'); 
+            const [cloudPlayers, setCloudPlayers] = useState([]);
+            const [globalTimeLeft, setGlobalTimeLeft] = useState(GAME_TOTAL_TIME);
+            const [lastRefresh, setLastRefresh] = useState(Date.now());
+            const [isSyncing, setIsSyncing] = useState(false);
+            const [hasSeenIntro, setHasSeenIntro] = useState(false);
+            
+            const [currentSession, setCurrentSession] = useState({ 
+                userId: null, 
+                mode: null, 
+                teamId: 0, 
+                role: '個人', 
+                name: '', 
+                env: { time: 'morning', flow: 'slow', terrain: 'norock' }, 
+                tools: [], 
+                activeTool: null,
+                disabledTools: [], // 紀錄哪些工具已經報廢或被換掉
+                toolTimeLefts: {}, 
+                fishCounts: { small: 0, medium: 0, large: 0 } 
+            });
+            
+            const [caughtFish, setCaughtFish] = useState([]);
+            const [totalScore, setTotalScore] = useState(0);
+            const [elderBlessing, setElderBlessing] = useState("");
+            const [teacherPwd, setTeacherPwd] = useState('');
+            const [dashboardTab, setDashboardTab] = useState('group'); 
+
+            const audioRef = useRef(null);
+            const firebaseRef = useRef({ auth: null, db: null, appId: 'default-app-id' });
+
+            useEffect(() => {
+                const init = async () => {
+                    try {
+                        const config = {
+                            apiKey: "AIzaSyDcHrL5_JEIFhZZ526R5py0weSo-kaIf6c",
+                            authDomain: "tayal-fish.firebaseapp.com",
+                            projectId: "tayal-fish",
+                            storageBucket: "tayal-fish.firebasestorage.app",
+                            messagingSenderId: "662921243508",
+                            appId: "1:662921243508:web:3316917c88ade4f76c5a21",
+                            measurementId: "G-9SLK71NML5"
+                        };
+                        const appId = (typeof __app_id !== 'undefined' && __app_id) ? __app_id : 'tayal-fishing-v5-final';
+                        firebaseRef.current.appId = appId;
+                        const app = !firebase.apps.length ? firebase.initializeApp(config) : firebase.app();
+                        const auth = firebase.auth();
+                        const db = firebase.firestore();
+                        db.settings({ experimentalForceLongPolling: true });
+                        firebaseRef.current.auth = auth;
+                        firebaseRef.current.db = db;
+                        await auth.signInAnonymously();
+                    } catch (e) { console.error(e); } finally { setIsAppLoading(false); }
+                };
+                init();
+                const unsub = firebase.auth().onAuthStateChanged(u => setUser(u));
+                return () => unsub();
+            }, []);
+
+            // 老師端監聽
+            useEffect(() => {
+                if (!user || !firebaseRef.current.db) return;
+                setIsSyncing(true);
+                const db = firebaseRef.current.db;
+                const appId = firebaseRef.current.appId;
+                const qRef = db.collection('artifacts').doc(appId).collection('public').doc('data').collection('fishing_records');
+                const unsub = qRef.onSnapshot((s) => {
+                    setCloudPlayers(s.docs.map(d => ({ _docId: d.id, ...d.data() })));
+                    setIsSyncing(false);
+                    setLastRefresh(Date.now());
+                }, (e) => setIsSyncing(false));
+                return () => unsub();
+            }, [user, lastRefresh]);
+
+            // 定時同步
+            useEffect(() => {
+                let timer;
+                if (phase === 'playing') {
+                    audioRef.current = new Audio("https://actions.google.com/sounds/v1/water/small_stream_flowing.ogg");
+                    audioRef.current.loop = true; audioRef.current.volume = 0.5;
+                    audioRef.current.play().catch(() => {});
+                    
+                    timer = setInterval(() => {
+                        setGlobalTimeLeft(prev => {
+                            if (prev <= 1) { handleFinishGame(); return 0; }
+                            if (prev % 5 === 0) forceSync('playing', prev - 1);
+                            return prev - 1;
+                        });
+                    }, 1000);
+                }
+                return () => { 
+                    if (timer) clearInterval(timer); 
+                    if (audioRef.current) audioRef.current.pause(); 
+                };
+            }, [phase]);
+
+            const callGeminiAPI = async (prompt) => {
+                const key = firebaseRef.current.auth?.app?.options?.apiKey;
+                if (!key) return null;
+                try {
+                    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${key}`, {
+                        method: 'POST', headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
+                    });
+                    const json = await res.json();
+                    return json.candidates?.[0]?.content?.parts?.[0]?.text;
+                } catch (e) { return null; }
+            };
+
+            const forceSync = async (status, timeLeftOverride) => {
+                if (!firebaseRef.current.db || !currentSession.userId || !user) return;
+                const db = firebaseRef.current.db;
+                const appId = firebaseRef.current.appId;
+                const docId = currentSession.mode === 'group' ? `group_${currentSession.teamId}_${currentSession.userId}` : `indiv_${currentSession.userId}`;
+                try {
+                    await db.collection('artifacts').doc(appId).collection('public').doc('data').collection('fishing_records').doc(docId).set({
+                        ...currentSession, 
+                        catchCount: caughtFish.length, 
+                        score: totalScore, 
+                        status, 
+                        timeLeft: timeLeftOverride !== undefined ? timeLeftOverride : globalTimeLeft,
+                        lastActive: Date.now(),
+                        timestamp: Date.now()
+                    }, { merge: true });
+                } catch (e) { console.error(e); }
+            };
+
+            const handleDeleteRecord = async (docId) => {
+                if (!firebaseRef.current.db || !user) return;
+                const db = firebaseRef.current.db;
+                const appId = firebaseRef.current.appId;
+                try {
+                    await db.collection('artifacts').doc(appId).collection('public').doc('data').collection('fishing_records').doc(docId).delete();
+                } catch (e) { console.error(e); }
+            };
+
+            const handleStartMode = (m) => {
+                setCurrentSession(p => ({ 
+                    ...p, 
+                    userId: Date.now().toString().slice(-6), 
+                    mode: m, 
+                    role: m === 'individual' ? '個人' : '組員',
+                    fishCounts: { small: 0, medium: 0, large: 0 },
+                    toolTimeLefts: {},
+                    disabledTools: [],
+                    tools: [],
+                    activeTool: null
+                }));
+                setPhase(m === 'group' ? 'groupSelect' : 'roleSetup');
+            };
+
+            const switchTool = (newToolId) => {
+                setCurrentSession(prev => {
+                    const disabled = [...(prev.disabledTools || [])];
+                    // 如果有舊的工具正在使用，切換時將它報廢（一用即棄）
+                    if (prev.activeTool && prev.activeTool !== newToolId) {
+                        disabled.push(prev.activeTool);
+                    }
+                    return {
+                        ...prev,
+                        activeTool: newToolId,
+                        disabledTools: disabled
+                    };
+                });
+            };
+
+            const updateToolTime = (toolId) => {
+                setCurrentSession(prev => {
+                    const timeLeft = prev.toolTimeLefts[toolId] ?? TOOL_LIFE_SECONDS;
+                    if (timeLeft <= 0) {
+                        // 工具時間到，自動報廢
+                        const disabled = [...(prev.disabledTools || [])];
+                        if (!disabled.includes(toolId)) disabled.push(toolId);
+                        return { ...prev, activeTool: null, disabledTools: disabled };
+                    }
+                    return {
+                        ...prev,
+                        toolTimeLefts: { ...prev.toolTimeLefts, [toolId]: timeLeft - 1 }
+                    };
+                });
+            };
+
+            const handleCatchFish = (fish, toolId) => {
+                const sizeType = fish.sizeCategory;
+                const scoreDelta = FISH_SIZES.find(s => s.id === sizeType).score;
+                const newScore = totalScore + scoreDelta;
+                const newCaughtCount = caughtFish.length + 1;
+                
+                setTotalScore(newScore);
+                setCaughtFish(prev => [...prev, fish]);
+                
+                setCurrentSession(prev => {
+                    const newFishCounts = { ...prev.fishCounts };
+                    newFishCounts[sizeType] = (newFishCounts[sizeType] || 0) + 1;
+                    const updated = { ...prev, fishCounts: newFishCounts, score: newScore };
+                    forceSync('playing'); // 抓到魚即時同步
+                    return updated;
+                });
+            };
+
+            const handleFinishGame = async () => {
+                setPhase('loadingResult');
+                const statsStr = `總得分:${totalScore}，大魚:${currentSession.fishCounts.large}，中魚:${currentSession.fishCounts.medium}，放生幼魚:${currentSession.fishCounts.small}。`;
+                const prompt = `泰雅捕魚完成。學生成果：${statsStr}。請以耆老身份給予誠摯且充滿智慧的祝福評價。如果放生幼魚很多，請給予極高讚賞；如果得分很高但幼魚放生少，提醒他守護生態的 Gaga。50字內。`;
+                const res = await callGeminiAPI(prompt);
+                setElderBlessing(res || "勤勞的孩子，溪流會永遠養育守護它的人。祖靈保佑你。");
+                await forceSync('finished', 0);
+                setPhase('playerResult');
+            };
+
+            const toggleToolSelection = (tid) => {
+                setCurrentSession(p => {
+                    const tools = p.tools.includes(tid) 
+                        ? p.tools.filter(x => x !== tid) 
+                        : [...p.tools, tid];
+                    const toolTimeLefts = { ...p.toolTimeLefts };
+                    if (!toolTimeLefts[tid]) toolTimeLefts[tid] = TOOL_LIFE_SECONDS;
+                    return { ...p, tools, toolTimeLefts };
+                });
+            };
+
+            if (isAppLoading) return <div className="full-screen-loader">載入泰雅護溪特攻隊...</div>;
+
+            if (phase === 'home') return (
+                <div className="min-h-[100dvh] river-bg flex flex-col items-center justify-center p-6 relative">
+                    <div className="absolute top-4 left-4 text-xs text-white/50">{user ? '● 已連線' : '○ 連線中'}</div>
+                    <button onClick={() => setPhase('teacherLogin')} className="absolute top-6 right-6 bg-white/20 text-white px-5 py-2 rounded-full font-bold shadow-sm backdrop-blur hover:bg-white/40">教師看板</button>
+                    <h1 className="text-6xl md:text-8xl font-black text-white mb-16 text-center drop-shadow-2xl">Klapay 護溪特攻隊</h1>
+                    <div className="flex gap-8 w-full max-w-4xl px-4 flex-col md:flex-row">
+                        <button onClick={() => handleStartMode('individual')} className="flex-1 bg-white/95 p-14 rounded-3xl border-8 border-green-500 text-5xl font-black hover:scale-105 transition-all text-green-700 shadow-2xl">個人模式</button>
+                        <button onClick={() => handleStartMode('group')} className="flex-1 bg-white/95 p-14 rounded-3xl border-8 border-blue-500 text-5xl font-black hover:scale-105 transition-all text-blue-700 shadow-2xl">分組模式</button>
+                    </div>
+                </div>
+            );
+
+            if (phase === 'groupSelect') return (
+                <div className="min-h-[100dvh] bg-slate-800 p-6 flex flex-col items-center justify-center text-center">
+                    <div className="wood-panel p-10 rounded-3xl w-full max-w-4xl shadow-2xl border-8 border-amber-700">
+                        <h2 className="text-5xl font-black mb-12 text-amber-900 tracking-tighter">選擇你的泰雅小組</h2>
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
+                            {[1, 2, 3].map(id => (
+                                <button key={id} onClick={() => { setCurrentSession(p => ({ ...p, teamId: id })); setPhase('roleSetup'); }}
+                                    className="bg-white p-10 rounded-2xl border-4 border-blue-400 text-4xl font-black hover:bg-blue-50 hover:scale-105 transition-all">第 {id} 組</button>
+                            ))}
+                        </div>
+                        <button onClick={() => setPhase('home')} className="mt-12 underline text-gray-500 font-bold">返回首頁</button>
+                    </div>
+                </div>
+            );
+
+            if (phase === 'roleSetup') return (
+                <div className="min-h-[100dvh] bg-slate-800 p-6 flex flex-col items-center justify-center">
+                    <div className="wood-panel p-10 rounded-3xl w-full max-w-xl shadow-2xl border-8 border-amber-700">
+                        <h2 className="text-3xl font-black mb-8 text-amber-900 border-b-2 border-amber-200 pb-2">
+                            {currentSession.mode === 'group' ? `第 ${currentSession.teamId} 組登錄` : '個人模式登錄'}
+                        </h2>
+                        {currentSession.mode === 'group' && (
+                            <div className="flex gap-4 mb-8">
+                                <button onClick={() => setCurrentSession(p => ({ ...p, role: '組長' }))} className={`flex-1 py-5 rounded-xl font-black text-xl transition-all ${currentSession.role === '組長' ? 'bg-blue-600 text-white shadow-lg' : 'bg-white border-2 border-blue-100'}`}>組長</button>
+                                <button onClick={() => setCurrentSession(p => ({ ...p, role: '組員' }))} className={`flex-1 py-5 rounded-xl font-black text-xl transition-all ${currentSession.role === '組員' ? 'bg-blue-600 text-white shadow-lg' : 'bg-white border-2 border-blue-100'}`}>組員</button>
+                            </div>
+                        )}
+                        <input type="text" value={currentSession.name} onChange={e => setCurrentSession(p => ({ ...p, name: e.target.value }))} className="w-full p-6 rounded-xl mb-8 text-3xl font-bold border-4 border-amber-200 outline-none focus:border-amber-500 text-center" placeholder="輸入大名" />
+                        <button onClick={() => setPhase('envSetup')} disabled={!currentSession.name} className="btn-wood w-full py-6 rounded-xl text-3xl font-black disabled:opacity-50">下一步</button>
+                    </div>
+                </div>
+            );
+
+            if (phase === 'envSetup') return (
+                <div className="min-h-[100dvh] bg-slate-800 p-6 flex flex-col items-center justify-center">
+                    <div className="wood-panel p-8 rounded-3xl w-full max-w-4xl shadow-2xl overflow-y-auto max-h-[90dvh] scrollbar-hide border-8 border-amber-700">
+                        <h2 className="text-3xl font-black mb-6 text-amber-900">1. 環境選擇</h2>
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-10">
+                            <select value={currentSession.env.time} onChange={e => setCurrentSession(p => ({ ...p, env: { ...p.env, time: e.target.value } }))} className="p-5 rounded-xl border-4 border-amber-100 font-bold text-xl"><option value="morning">早上</option><option value="night">夜間</option></select>
+                            <select value={currentSession.env.flow} onChange={e => setCurrentSession(p => ({ ...p, env: { ...p.env, flow: e.target.value } }))} className="p-5 rounded-xl border-4 border-amber-100 font-bold text-xl"><option value="slow">緩流</option><option value="rapid">急流</option></select>
+                            <select value={currentSession.env.terrain} onChange={e => setCurrentSession(p => ({ ...p, env: { ...p.env, terrain: e.target.value } }))} className="p-5 rounded-xl border-4 border-amber-100 font-bold text-xl"><option value="norock">無石頭</option><option value="rocky">多石頭</option></select>
+                        </div>
+                        <h2 className="text-3xl font-black mb-4 text-amber-900">2. 工具整備 (每種工具壽命 180s，換掉即報廢)</h2>
+                        <div className="grid grid-cols-2 md:grid-cols-3 gap-4 mb-10">
+                            {TOOLS.map(t => {
+                                const isSelected = currentSession.tools.includes(t.id);
+                                return (
+                                    <button key={t.id} onClick={() => toggleToolSelection(t.id)} className={`p-5 rounded-xl border-4 text-left transition-all ${isSelected ? 'bg-amber-600 text-white border-amber-800 shadow-inner' : 'bg-white border-slate-200'}`}>
+                                        <i className={`ph-fill ${t.icon} text-4xl`}></i>
+                                        <div className="font-black text-xl mt-3">{t.name}</div>
+                                        <div className="text-[10px] mt-1 opacity-70">{t.desc}</div>
+                                    </button>
+                                );
+                            })}
+                        </div>
+                        <button 
+                            onClick={() => { 
+                                const first = currentSession.tools[0];
+                                setCurrentSession(p => ({ ...p, activeTool: first }));
+                                if (hasSeenIntro) {
+                                    forceSync('playing');
+                                    setPhase('playing');
+                                } else {
+                                    setHasSeenIntro(true); 
+                                    forceSync('intro');
+                                    setPhase('intro');
+                                }
+                            }} 
+                            disabled={currentSession.tools.length === 0} 
+                            className="btn-wood w-full py-6 rounded-xl text-4xl font-black shadow-xl">
+                            準備就緒，進入溪流！
+                        </button>
+                    </div>
+                </div>
+            );
+
+            if (phase === 'intro') return <IntroScreen sessionData={currentSession} callGeminiAPI={callGeminiAPI} onStartGame={() => { forceSync('playing'); setPhase('playing'); }} isConnected={!!user} />;
+            if (phase === 'playing') return <GameScreen sessionData={currentSession} caughtFish={caughtFish} totalScore={totalScore} globalTimeLeft={globalTimeLeft} onCatch={handleCatchFish} onGoBack={() => setPhase('envSetup')} isConnected={!!user} updateToolTime={updateToolTime} switchTool={switchTool} />;
+            if (phase === 'loadingResult') return <div className="min-h-[100dvh] bg-emerald-950 flex flex-col items-center justify-center text-white text-4xl font-black"><i className="ph-fill ph-spinner animate-spin text-7xl mb-6"></i>耆老正在審閱你的漁獲...</div>;
+            if (phase === 'playerResult') return (
+                <div className="min-h-[100dvh] river-bg p-6 flex flex-col items-center justify-center">
+                    <div className="wood-panel p-12 rounded-3xl w-full max-w-2xl text-center shadow-2xl border-8 border-amber-400">
+                        <h1 className="text-5xl font-black mb-12 text-amber-900 border-b-4 border-amber-200 pb-4">漁獵任務達成</h1>
+                        <div className="grid grid-cols-2 gap-8 mb-12">
+                            <div className="bg-green-50 p-10 rounded-2xl border-4 border-green-300 shadow-inner"><p className="text-2xl font-bold">總得分</p><p className="text-7xl font-black text-green-700">{totalScore}</p></div>
+                            <div className="bg-blue-50 p-10 rounded-2xl border-4 border-blue-300 shadow-inner"><p className="text-2xl font-bold">漁獲總量</p><p className="text-7xl font-black text-blue-700">{caughtFish.length}</p></div>
+                        </div>
+                        <div className="bg-white/90 p-8 rounded-2xl mb-12 italic font-bold text-gray-700 text-2xl leading-relaxed shadow-xl border-l-8 border-amber-500">
+                            「{elderBlessing}」
+                        </div>
+                        <button onClick={() => window.location.reload()} className="btn-wood w-full py-6 rounded-xl text-4xl font-black shadow-xl">重新挑戰</button>
+                    </div>
+                </div>
+            );
+
+            if (phase === 'teacherLogin') return (
+                <div className="min-h-[100dvh] bg-slate-900 flex items-center justify-center p-4">
+                    <div className="wood-panel p-10 rounded-2xl text-center w-full max-w-sm border-8 border-amber-700 shadow-2xl">
+                        <h2 className="text-3xl font-black mb-8 text-amber-900">教師權限驗證</h2>
+                        <input type="password" onChange={e => setTeacherPwd(e.target.value)} className="w-full p-5 rounded-xl mb-6 border-4 border-amber-100 text-2xl text-center outline-none focus:border-amber-400 font-mono" placeholder="密碼" />
+                        <button onClick={() => teacherPwd === '660828' && setPhase('teacherDashboard')} className="btn-wood w-full py-5 font-bold text-2xl rounded-xl shadow-lg">登入監控看板</button>
+                        <button onClick={() => setPhase('home')} className="mt-6 text-gray-500 font-bold hover:text-amber-700">返回首頁</button>
+                    </div>
+                </div>
+            );
+
+            if (phase === 'teacherDashboard') return (
+                <div className="min-h-[100dvh] bg-slate-100 p-8 overflow-y-auto">
+                    <div className="max-w-7xl mx-auto pb-20">
+                        <div className="flex flex-col md:flex-row justify-between items-center mb-10 gap-4">
+                            <h1 className="text-4xl font-black text-slate-800 flex items-center gap-3"><i className="ph-fill ph-monitor text-blue-600"></i> Klapay 即時數據中心</h1>
+                            <div className="flex flex-wrap gap-4 p-2 bg-white rounded-2xl shadow-md border items-center">
+                                <button onClick={() => setDashboardTab('group')} className={`px-6 py-2 rounded-xl font-bold transition-all ${dashboardTab==='group'?'bg-blue-600 text-white shadow-md':'text-blue-600 hover:bg-blue-50'}`}>分組動態</button>
+                                <button onClick={() => setDashboardTab('individual')} className={`px-6 py-2 rounded-xl font-bold transition-all ${dashboardTab==='individual'?'bg-green-600 text-white shadow-md':'text-green-600 hover:bg-green-50'}`}>個人排行</button>
+                                <button onClick={() => setLastRefresh(Date.now())} className={`px-6 py-2 rounded-xl font-bold bg-amber-100 text-amber-700 border-2 border-amber-200 hover:bg-amber-200 flex items-center gap-2 ${isSyncing ? 'animate-pulse' : ''}`}>
+                                    <i className={`ph-bold ph-arrows-clockwise ${isSyncing ? 'animate-spin' : ''}`}></i> 手動刷新
+                                </button>
+                                <button onClick={()=>setPhase('home')} className="bg-slate-800 text-white px-6 py-2 rounded-xl font-bold hover:bg-black transition-colors">登出</button>
+                            </div>
+                        </div>
+                        <TeacherStatusView players={cloudPlayers} tab={dashboardTab} onDelete={handleDeleteRecord} />
+                    </div>
+                </div>
+            );
+            return null;
+        };
+
+        const TeacherStatusView = ({ players, tab, onDelete }) => {
+            const formatTime = (seconds) => {
+                if (seconds === undefined || seconds === null) return "0:00";
+                const m = Math.floor(Math.max(0, seconds) / 60);
+                const s = Math.max(0, seconds % 60);
+                return `${m}:${s.toString().padStart(2, '0')}`;
+            };
+            const isOffline = (lastActive) => !lastActive || (Date.now() - lastActive > 20000);
+            
+            const FishDetail = ({ counts }) => (
+                <div className="grid grid-cols-3 gap-1 mt-3">
+                    <span className="bg-blue-100 text-blue-700 px-2 py-1 rounded-lg text-xs font-bold border border-blue-200 text-center">大:{counts?.large || 0}</span>
+                    <span className="bg-yellow-100 text-yellow-700 px-2 py-1 rounded-lg text-xs font-bold border border-yellow-200 text-center">中:{counts?.medium || 0}</span>
+                    <span className="bg-red-100 text-red-700 px-2 py-1 rounded-lg text-xs font-bold border border-red-200 text-center">幼:{counts?.small || 0}</span>
+                </div>
+            );
+
+            if (tab === 'group') {
+                return (
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
+                        {[1, 2, 3].map(tid => (
+                            <div key={tid} className="bg-white p-6 rounded-[32px] shadow-xl border-t-[16px] border-blue-500 min-h-[450px]">
+                                <h2 className="text-3xl font-black mb-6 text-slate-700 flex justify-between items-center border-b pb-2">
+                                    <span>第 {tid} 組</span>
+                                    <span className="text-sm font-normal text-slate-400">總人數: {players.filter(p => p.mode === 'group' && p.teamId === tid).length}</span>
+                                </h2>
+                                <div className="space-y-4">
+                                    {players.filter(p => p.mode === 'group' && p.teamId === tid).length === 0 ? 
+                                        <p className="text-slate-300 italic text-center mt-20">尚未有學生登入...</p> : 
+                                        players.filter(p => p.mode === 'group' && p.teamId === tid).sort((a,b)=>b.score - a.score).map((p, idx) => (
+                                            <PlayerCard key={idx} p={p} onDelete={onDelete} isOffline={isOffline} formatTime={formatTime} FishDetail={FishDetail} />
+                                        ))
+                                    }
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+                );
+            }
+
+            return (
+                <div className="bg-white p-10 rounded-[48px] shadow-2xl border-t-[16px] border-green-500">
+                    <h2 className="text-3xl font-black mb-8 text-slate-700 border-b pb-4 flex items-center gap-2"><i className="ph-fill ph-trophy text-amber-500"></i> 個人賽即時排行表</h2>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-6">
+                        {players.filter(p => p.mode === 'individual').length === 0 ? 
+                            <p className="col-span-full text-center text-slate-300 italic py-20 font-bold">目前無個人模式數據...</p> :
+                            players.filter(p => p.mode === 'individual').sort((a,b)=>b.score - a.score).map((p, idx) => (
+                                <PlayerCard key={idx} p={p} onDelete={onDelete} isOffline={isOffline} formatTime={formatTime} FishDetail={FishDetail} />
+                            ))
+                        }
+                    </div>
+                </div>
+            );
+        };
+
+        const PlayerCard = ({ p, onDelete, isOffline, formatTime, FishDetail }) => {
+            const activeToolInfo = p.activeTool ? TOOLS.find(t => t.id === p.activeTool) : null;
+            const activeToolTime = p.toolTimeLefts?.[p.activeTool] ?? 0;
+            const disabledCount = (p.disabledTools || []).length;
+
+            return (
+                <div className={`p-5 rounded-2xl border-2 transition-all shadow-sm ${isOffline(p.lastActive) ? 'bg-slate-50 border-slate-200 opacity-60' : 'bg-white border-blue-50 hover:border-blue-200'}`}>
+                    <div className="flex justify-between items-start mb-2">
+                        <div className="w-[80%]">
+                            <span className="font-black text-xl text-slate-800 truncate block">{p.name}</span>
+                            <span className="text-xs text-slate-400 font-bold">({p.role})</span>
+                        </div>
+                        <button onClick={() => onDelete(p._docId)} className="text-red-300 hover:text-red-600 transition-colors"><i className="ph-bold ph-trash-simple"></i></button>
+                    </div>
+                    
+                    <div className="flex justify-between items-end border-b pb-3 mb-2">
+                        <div>
+                            <div className="text-3xl font-black text-blue-600 leading-none">{p.score || 0} <span className="text-sm font-normal text-slate-400">分</span></div>
+                        </div>
+                        <div className="text-right">
+                            <div className={`text-[10px] font-black uppercase ${isOffline(p.lastActive) ? 'text-red-400' : 'text-green-500'}`}>{isOffline(p.lastActive) ? '🔴 斷線' : '🟢 在線'}</div>
+                            <div className="text-xl font-mono font-black text-slate-700 leading-none">{formatTime(p.timeLeft)}</div>
+                        </div>
+                    </div>
+
+                    <div className="space-y-1">
+                        <div className="flex items-center justify-between">
+                            <div className="flex items-center gap-1 bg-blue-50 px-2 py-1 rounded text-[10px] font-bold text-blue-700">
+                                <i className={`ph-fill ${activeToolInfo?.icon || 'ph-prohibit'}`}></i> {activeToolInfo?.name.split(' ')[0] || '無工具'}: {activeToolTime}s
+                            </div>
+                            <div className="text-[10px] text-red-500 font-black">損壞: {disabledCount}/6</div>
+                        </div>
+                    </div>
+                    
+                    <FishDetail counts={p.fishCounts} />
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
